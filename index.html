@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>บันทึกรายจ่ายV0.1</title>
+  <!-- ใช้ Tailwind CSS เพื่อความสวยงามและรองรับทุกขนาดหน้าจอ -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- เรียกใช้งาน Supabase Client -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Prompt', sans-serif; }
+    /* ซ่อนลูกศรขึ้นลงในช่องตัวเลข */
+    input[type=number]::-webkit-inner-spin-button, 
+    input[type=number]::-webkit-outer-spin-button { 
+      -webkit-appearance: none; 
+      margin: 0; 
+    }
+  </style>
+</head>
+<body class="bg-gray-50 text-gray-800 min-h-screen flex items-center justify-center p-4">
+
+  <!-- กล่องหลักตรงกลางหน้าจอ -->
+  <main class="w-full max-w-md bg-white rounded-3xl shadow-sm border border-gray-100 p-6 sm:p-8">
+    
+    <form id="expenseForm" class="space-y-6">
+      
+      <!-- 1. ช่องใส่จำนวนเงิน -->
+      <div class="text-center pt-2">
+        <label for="amount" class="block text-xs uppercase tracking-wider text-gray-400 mb-2">จำนวนเงิน (บาท)</label>
+        <input 
+          type="number" 
+          id="amount" 
+          step="0.01" 
+          inputmode="decimal"
+          placeholder="0" 
+          required
+          autofocus
+          class="w-full text-center text-5xl font-semibold text-gray-900 placeholder-gray-200 focus:outline-none bg-transparent"
+        >
+      </div>
+
+      <hr class="border-gray-100">
+
+      <!-- 2. ช่องใส่ข้อมูล + ป้ายตัวเลือก -->
+      <div class="space-y-3">
+        <input 
+          type="text" 
+          id="description" 
+          placeholder="จ่ายค่าอะไร..." 
+          required
+          class="w-full px-4 py-3.5 rounded-2xl bg-gray-50 border border-transparent focus:border-gray-300 focus:bg-white focus:outline-none text-base transition"
+        >
+
+        <!-- ป้ายตัวเลือก (กดเพื่อเติมคำ) -->
+        <div class="flex flex-wrap gap-2 pt-1" id="tagContainer">
+          <button type="button" data-tag="อาหาร" class="tag-btn px-3.5 py-1.5 rounded-full text-sm bg-gray-100 text-gray-600 hover:bg-gray-200 active:scale-95 transition">อาหาร</button>
+          <button type="button" data-tag="กาแฟ/เครื่องดื่ม" class="tag-btn px-3.5 py-1.5 rounded-full text-sm bg-gray-100 text-gray-600 hover:bg-gray-200 active:scale-95 transition">กาแฟ/เครื่องดื่ม</button>
+          <button type="button" data-tag="เดินทาง" class="tag-btn px-3.5 py-1.5 rounded-full text-sm bg-gray-100 text-gray-600 hover:bg-gray-200 active:scale-95 transition">เดินทาง</button>
+          <button type="button" data-tag="ของใช้" class="tag-btn px-3.5 py-1.5 rounded-full text-sm bg-gray-100 text-gray-600 hover:bg-gray-200 active:scale-95 transition">ของใช้</button>
+          <button type="button" data-tag="บิล/ค่าน้ำไฟ" class="tag-btn px-3.5 py-1.5 rounded-full text-sm bg-gray-100 text-gray-600 hover:bg-gray-200 active:scale-95 transition">บิล/ค่าน้ำไฟ</button>
+        </div>
+      </div>
+
+      <!-- 3. ปุ่มบันทึกและยกเลิก -->
+      <div class="grid grid-cols-3 gap-3 pt-4">
+        <button 
+          type="button" 
+          id="cancelBtn"
+          class="col-span-1 py-3.5 rounded-2xl text-gray-500 bg-gray-100 hover:bg-gray-200 font-medium transition active:scale-95"
+        >
+          ยกเลิก
+        </button>
+        <button 
+          type="submit" 
+          id="submitBtn"
+          class="col-span-2 py-3.5 rounded-2xl text-white bg-gray-900 hover:bg-black font-medium transition active:scale-95"
+        >
+          บันทึก
+        </button>
+      </div>
+
+    </form>
+
+    <!-- ข้อความแจ้งเตือนสถานะ (ซ่อนไว้เป็นค่าเริ่มต้น) -->
+    <div id="statusMsg" class="mt-4 text-center text-sm hidden"></div>
+
+  </main>
+
+  <script>
+    // ==========================================
+    // ตั้งค่าการเชื่อมต่อ Supabase (นำค่าจาก Project Settings -> API มาใส่)
+    // ==========================================
+    const SUPABASE_URL = 'https://gykczfsvbdyamyorlyig.supabase.co/rest/v1/';
+    const SUPABASE_ANON_KEY = 'sb_secret_pLbfnosU61_KV3t4FNdAQg_cIdiDcM5';
+    const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    // อ้างอิง Element
+    const form = document.getElementById('expenseForm');
+    const amountInput = document.getElementById('amount');
+    const descInput = document.getElementById('description');
+    const cancelBtn = document.getElementById('cancelBtn');
+    const submitBtn = document.getElementById('submitBtn');
+    const statusMsg = document.getElementById('statusMsg');
+    const tagButtons = document.querySelectorAll('.tag-btn');
+
+    // 1. จัดการเมื่อกดป้ายตัวเลือก
+    tagButtons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const tagText = btn.getAttribute('data-tag');
+        descInput.value = tagText;
+        descInput.focus(); // เลื่อนเคอร์เซอร์ไปที่ช่องข้อความ เผื่ออยากพิมพ์ต่อท้าย
+      });
+    });
+
+    // 2. จัดการปุ่มยกเลิก (ล้างข้อมูลทั้งหมด)
+    cancelBtn.addEventListener('click', () => {
+      form.reset();
+      amountInput.focus();
+      hideStatus();
+    });
+
+    // 3. จัดการการบันทึกข้อมูลลง Supabase
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+
+      const amount = parseFloat(amountInput.value);
+      const description = descInput.value.trim();
+
+      if (!amount || amount <= 0 || !description) {
+        showStatus('กรุณากรอกจำนวนเงินและรายละเอียดให้ครบถ้วน', 'text-red-500');
+        return;
+      }
+
+      // เปลี่ยนสถานะปุ่มระหว่างรอส่งข้อมูล
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'กำลังบันทึก...';
+
+      try {
+        const { error } = await supabaseClient
+          .from('expenses')
+          .insert([{ amount: amount, description: description }]);
+
+        if (error) throw error;
+
+        // บันทึกสำเร็จ
+        showStatus(`บันทึก "${description}" (${amount} บ.) เรียบร้อย`, 'text-emerald-600');
+        form.reset();
+        amountInput.focus();
+
+        // ซ่อนข้อความแจ้งเตือนอัตโนมัติหลังผ่านไป 3 วินาที
+        setTimeout(hideStatus, 3000);
+
+      } catch (err) {
+        console.error('Error:', err);
+        showStatus('เกิดข้อผิดพลาดในการบันทึก กรุณาลองใหม่', 'text-red-500');
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'บันทึก';
+      }
+    });
+
+    function showStatus(text, colorClass) {
+      statusMsg.textContent = text;
+      statusMsg.className = `mt-4 text-center text-sm font-medium ${colorClass}`;
+      statusMsg.classList.remove('hidden');
+    }
+
+    function hideStatus() {
+      statusMsg.classList.add('hidden');
+    }
+  </script>
+</body>
+</html>
